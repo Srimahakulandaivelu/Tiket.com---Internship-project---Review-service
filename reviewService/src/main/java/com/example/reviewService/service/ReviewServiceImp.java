@@ -38,18 +38,10 @@ public class ReviewServiceImp
     private final CorrelationIdUtil correlationIdUtil;
 
 
-    // ============================================================
-    // CREATE REVIEW
-    // ============================================================
-
     @Override
     @Transactional
-    public ApiResponse<ReviewResponse> createReview(
-            ReviewCreateRequest request
-    ) {
-
-        String correlationId =
-                correlationIdUtil.getOrCreate();
+    public ApiResponse<ReviewResponse> createReview( ReviewCreateRequest request) {
+        String correlationId = correlationIdUtil.getOrCreate();
 
         log.info(
                 "Creating review userId={}, variantId={}, merchantId={}, correlationId={}",
@@ -59,40 +51,22 @@ public class ReviewServiceImp
                 correlationId
         );
 
-
-        boolean exists =
-                reviewRepository
-                        .existsByUserIdAndVariantIdAndMerchantId(
+        boolean exists = reviewRepository .existsByUserIdAndVariantIdAndMerchantId(
                                 request.userId(),
                                 request.variantId(),
                                 request.merchantId()
                         );
 
-        if (exists) {
-            throw new DuplicatedReviewException();
-        }
+        if (exists) { throw new DuplicatedReviewException(); }
 
+        Review review = reviewMapper.toEntity(request);
+        Review savedReview =reviewRepository.saveAndFlush( review );
 
-        Review review =
-                reviewMapper.toEntity(request);
-
-
-        // saveAndFlush so aggregate query sees this review
-        Review savedReview =
-                reviewRepository.saveAndFlush(
-                        review
-                );
-
-
-        ReviewAggregate aggregate =
-                calculateReviewAggregate(
+        ReviewAggregate aggregate = calculateReviewAggregate(
                         savedReview.getVariantId(),
-                        savedReview.getMerchantId()
-                );
+                        savedReview.getMerchantId() );
 
-
-        ReviewCreatedEvent event =
-                new ReviewCreatedEvent(
+        ReviewCreatedEvent event = new ReviewCreatedEvent(
                         savedReview.getReviewId(),
                         savedReview.getMerchantId(),
                         savedReview.getVariantId(),
@@ -101,11 +75,7 @@ public class ReviewServiceImp
                 );
 
 
-        eventProducer.publishCreated(
-                event
-        );
-
-
+        eventProducer.publishCreated( event);
         log.info(
                 "Review created reviewId={}, averageRating={}, reviewCount={}, correlationId={}",
                 savedReview.getReviewId(),
@@ -114,7 +84,6 @@ public class ReviewServiceImp
                 correlationId
         );
 
-
         return ApiResponse.success(
                 "REVIEW_CREATED",
                 "Review created successfully",
@@ -122,11 +91,6 @@ public class ReviewServiceImp
                 correlationId
         );
     }
-
-
-    // ============================================================
-    // UPDATE REVIEW
-    // ============================================================
 
     @Override
     @Transactional
@@ -137,20 +101,15 @@ public class ReviewServiceImp
             ReviewUpdateRequest request
     ) {
 
-        String correlationId =
-                correlationIdUtil.getOrCreate();
-
-
+        String correlationId =correlationIdUtil.getOrCreate();
         Review review =
-                reviewRepository
-                        .findByUserIdAndMerchantIdAndVariantIdAndStatus(
+                reviewRepository .findByUserIdAndMerchantIdAndVariantIdAndStatus(
                                 userId,
                                 merchantId,
                                 variantId,
                                 ReviewStatus.ACTIVE
                         )
-                        .orElseThrow(
-                                () -> new ReviewNotFoundException(
+                        .orElseThrow(() -> new ReviewNotFoundException(
                                         "Review not found for userId="
                                                 + userId
                                                 + ", merchantId="
@@ -161,30 +120,15 @@ public class ReviewServiceImp
                         );
 
 
-        review.setRating(
-                request.rating()
-        );
-
-        review.setReviewText(
-                request.reviewText()
-        );
+        review.setRating( request.rating() );
+        review.setReviewText(request.reviewText());
 
 
-        Review updatedReview =
-                reviewRepository.saveAndFlush(
-                        review
-                );
-
-
-        ReviewAggregate aggregate =
-                calculateReviewAggregate(
+        Review updatedReview =reviewRepository.saveAndFlush( review  );
+        ReviewAggregate aggregate =calculateReviewAggregate(
                         updatedReview.getVariantId(),
-                        updatedReview.getMerchantId()
-                );
-
-
-        ReviewUpdatedEvent event =
-                new ReviewUpdatedEvent(
+                        updatedReview.getMerchantId() );
+        ReviewUpdatedEvent event = new ReviewUpdatedEvent(
                         updatedReview.getReviewId(),
                         updatedReview.getMerchantId(),
                         updatedReview.getVariantId(),
@@ -192,12 +136,7 @@ public class ReviewServiceImp
                         aggregate.reviewCount()
                 );
 
-
-        eventProducer.publishUpdated(
-                event
-        );
-
-
+        eventProducer.publishUpdated(event );
         log.info(
                 "Review updated reviewId={}, merchantId={}, variantId={}, averageRating={}, reviewCount={}, correlationId={}",
                 updatedReview.getReviewId(),
@@ -208,7 +147,6 @@ public class ReviewServiceImp
                 correlationId
         );
 
-
         return ApiResponse.success(
                 "REVIEW_UPDATED",
                 "Review updated successfully",
@@ -217,11 +155,6 @@ public class ReviewServiceImp
         );
     }
 
-
-    // ============================================================
-    // DELETE REVIEW
-    // ============================================================
-
     @Override
     @Transactional
     public ApiResponse<ReviewResponse> deleteReview(
@@ -229,45 +162,21 @@ public class ReviewServiceImp
             String userId
     ) {
 
-        String correlationId =
-                correlationIdUtil.getOrCreate();
+        String correlationId = correlationIdUtil.getOrCreate();
 
 
-        Review review =
-                reviewRepository
-                        .findByReviewIdAndUserId(
-                                reviewId,
-                                userId
-                        )
-                        .orElseThrow(
-                                () ->
-                                        new ReviewNotFoundException(
-                                                reviewId
-                                        )
-                        );
+        Review review = reviewRepository .findByReviewIdAndUserId( reviewId, userId )
+                        .orElseThrow( () ->new ReviewNotFoundException( reviewId ) );
 
+        review.setStatus(ReviewStatus.REMOVED );
+        Review deletedReview = reviewRepository.saveAndFlush(review );
 
-        review.setStatus(
-                ReviewStatus.REMOVED
-        );
-
-
-        Review deletedReview =
-                reviewRepository.saveAndFlush(
-                        review
-                );
-
-
-        // recalculates using ACTIVE reviews only
-        ReviewAggregate aggregate =
-                calculateReviewAggregate(
+        ReviewAggregate aggregate = calculateReviewAggregate(
                         deletedReview.getVariantId(),
                         deletedReview.getMerchantId()
                 );
 
-
-        ReviewDeletedEvent event =
-                new ReviewDeletedEvent(
+        ReviewDeletedEvent event = new ReviewDeletedEvent(
                         deletedReview.getReviewId(),
                         deletedReview.getMerchantId(),
                         deletedReview.getVariantId(),
@@ -276,11 +185,7 @@ public class ReviewServiceImp
                 );
 
 
-        eventProducer.publishDeleted(
-                event
-        );
-
-
+        eventProducer.publishDeleted(event );
         log.info(
                 "Review deleted reviewId={}, averageRating={}, reviewCount={}, correlationId={}",
                 reviewId,
@@ -288,8 +193,6 @@ public class ReviewServiceImp
                 aggregate.reviewCount(),
                 correlationId
         );
-
-
         return ApiResponse.success(
                 "REVIEW_DELETED",
                 "Review removed successfully",
@@ -299,12 +202,6 @@ public class ReviewServiceImp
                 correlationId
         );
     }
-
-
-    // ============================================================
-    // GET REVIEWS BY VARIANT
-    // ============================================================
-
     @Override
     @Transactional(readOnly = true)
     public ApiResponse<ReviewListResponse>
@@ -314,17 +211,11 @@ public class ReviewServiceImp
             Pageable pageable
     ) {
 
-        String correlationId =
-                correlationIdUtil.getOrCreate();
-
-
+        String correlationId =correlationIdUtil.getOrCreate();
         Page<Review> page;
 
         if (merchantId != null) {
-
-            page =
-                    reviewRepository
-                            .findByVariantIdAndMerchantIdAndStatus(
+            page =reviewRepository .findByVariantIdAndMerchantIdAndStatus(
                                     variantId,
                                     merchantId,
                                     ReviewStatus.ACTIVE,
@@ -332,19 +223,14 @@ public class ReviewServiceImp
                             );
 
         } else {
-
-            page =
-                    reviewRepository
-                            .findByVariantIdAndStatus(
+            page = reviewRepository.findByVariantIdAndStatus(
                                     variantId,
                                     ReviewStatus.ACTIVE,
                                     pageable
                             );
         }
 
-
-        double averageRating =
-                page.getContent()
+        double averageRating =page.getContent()
                         .stream()
                         .mapToInt(
                                 Review::getRating
@@ -353,17 +239,12 @@ public class ReviewServiceImp
                         .orElse(0.0);
 
 
-        ReviewListResponse data =
-                new ReviewListResponse(
+        ReviewListResponse data = new ReviewListResponse(
                         page.getContent()
                                 .stream()
-                                .map(
-                                        reviewMapper::toResponse
-                                )
+                                .map(reviewMapper::toResponse )
                                 .toList(),
-
                         page.getTotalElements(),
-
                         averageRating
                 );
 
@@ -376,11 +257,6 @@ public class ReviewServiceImp
         );
     }
 
-
-    // ============================================================
-    // GET REVIEWS BY USER
-    // ============================================================
-
     @Override
     @Transactional(readOnly = true)
     public ApiResponse<ReviewListResponse>
@@ -389,33 +265,20 @@ public class ReviewServiceImp
             Pageable pageable
     ) {
 
-        String correlationId =
-                correlationIdUtil.getOrCreate();
+        String correlationId =correlationIdUtil.getOrCreate();
 
-
-        Page<Review> page =
-                reviewRepository
-                        .findByUserIdAndStatus(
+        Page<Review> page =reviewRepository.findByUserIdAndStatus(
                                 userId,
                                 ReviewStatus.ACTIVE,
                                 pageable
                         );
 
-
-        ReviewListResponse data =
-                new ReviewListResponse(
-                        page.getContent()
+        ReviewListResponse data =new ReviewListResponse(page.getContent()
                                 .stream()
-                                .map(
-                                        reviewMapper::toResponse
-                                )
+                                .map( reviewMapper::toResponse)
                                 .toList(),
-
                         page.getTotalElements(),
-
-                        0.0
-                );
-
+                        0.0);
 
         return ApiResponse.success(
                 "USER_REVIEWS_FETCHED",
@@ -425,11 +288,6 @@ public class ReviewServiceImp
         );
     }
 
-
-    // ============================================================
-    // GET RATING SUMMARY
-    // ============================================================
-
     @Override
     @Transactional(readOnly = true)
     public ApiResponse<ReviewSummaryResponse>
@@ -437,27 +295,15 @@ public class ReviewServiceImp
             String variantId,
             String merchantId
     ) {
-
-        String correlationId =
-                correlationIdUtil.getOrCreate();
-
-
-        ReviewAggregate aggregate =
-                calculateReviewAggregate(
-                        variantId,
-                        merchantId
-                );
-
-
-        ReviewSummaryResponse data =
-                new ReviewSummaryResponse(
+        String correlationId = correlationIdUtil.getOrCreate();
+        ReviewAggregate aggregate =calculateReviewAggregate( variantId,merchantId);
+        ReviewSummaryResponse data =new ReviewSummaryResponse(
                         variantId,
                         merchantId,
                         aggregate.averageRating()
                                 .doubleValue(),
                         aggregate.reviewCount()
                 );
-
 
         return ApiResponse.success(
                 "RATING_SUMMARY_FETCHED",
@@ -466,11 +312,6 @@ public class ReviewServiceImp
                 correlationId
         );
     }
-
-
-    // ============================================================
-    // GET SINGLE REVIEW
-    // ============================================================
 
     @Override
     @Transactional(readOnly = true)
@@ -487,29 +328,15 @@ public class ReviewServiceImp
                 variantId
         );
 
-
-        Review review =
-                reviewRepository
-                        .findByUserIdAndMerchantIdAndVariantIdAndStatus(
+        Review review = reviewRepository.findByUserIdAndMerchantIdAndVariantIdAndStatus(
                                 userId,
                                 merchantId,
                                 variantId,
                                 ReviewStatus.ACTIVE
                         )
-                        .orElseThrow(
-                                () ->
-                                        new ReviewNotFoundException(
-                                                "Review not found"
-                                        )
-                        );
+                        .orElseThrow( () ->new ReviewNotFoundException( "Review not found" ) );
 
-
-        ReviewResponse response =
-                mapToResponse(
-                        review
-                );
-
-
+        ReviewResponse response = mapToResponse(review );
         return ApiResponse.success(
                 "REVIEW_FETCHED",
                 "Review fetched successfully",
@@ -519,46 +346,29 @@ public class ReviewServiceImp
     }
 
 
-    // ============================================================
-    // REVIEW AGGREGATE
-    // ============================================================
-
     private ReviewAggregate calculateReviewAggregate(
             String variantId,
             String merchantId
     ) {
-
-        Double average =
-                reviewRepository.findAverageRating(
+        Double average =reviewRepository.findAverageRating(
                         variantId,
                         merchantId,
                         ReviewStatus.ACTIVE
                 );
 
-
-        long count =
-                reviewRepository
-                        .countByVariantIdAndMerchantIdAndStatus(
+        long count = reviewRepository .countByVariantIdAndMerchantIdAndStatus(
                                 variantId,
                                 merchantId,
                                 ReviewStatus.ACTIVE
                         );
 
 
-        BigDecimal averageRating =
-                BigDecimal.valueOf(
-                        average != null
-                                ? average
-                                : 0.0
-                );
-
-
+        BigDecimal averageRating =BigDecimal.valueOf( average != null ? average : 0.0 );
         return new ReviewAggregate(
                 averageRating,
                 Math.toIntExact(count)
         );
     }
-
 
     private record ReviewAggregate(
             BigDecimal averageRating,
@@ -566,15 +376,7 @@ public class ReviewServiceImp
     ) {
     }
 
-
-    // ============================================================
-    // MAP RESPONSE
-    // ============================================================
-
-    private ReviewResponse mapToResponse(
-            Review review
-    ) {
-
+    private ReviewResponse mapToResponse( Review review ) {
         return new ReviewResponse(
                 review.getReviewId(),
                 review.getUserId(),
